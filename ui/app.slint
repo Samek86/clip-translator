@@ -7,7 +7,6 @@ import {
     ProgressIndicator,
     ScrollView,
     Switch,
-    TextEdit,
 } from "std-widgets.slint";
 
 export enum PopupMode {
@@ -47,6 +46,116 @@ component Card inherits Rectangle {
         padding: 12px;
         spacing: 8px;
         @children
+    }
+}
+
+// Read-only text box for the source and translation panes.
+//
+// The Fluent TextEdit cannot be used here: its ScrollView paints the
+// scrollbar on top of the viewport and the text wraps at the full width,
+// so the bar covers the last characters of every line (and the whole
+// 14px hover strip covers them on hover). TextEdit exposes no padding
+// to move the text clear of it.
+//
+// Reserving the gutter only while a scrollbar is showing would rewrap
+// the text the moment the bar appears, and text that fits at the wide
+// width but not at the narrow one would flip back and forth. So the
+// gutter is always reserved, the same way SettingsWindow does it: the
+// text column ends 14px early and the scrollbar lives in that strip.
+component ReadOnlyText inherits Rectangle {
+    in property <string> text;
+    property <length> scroll-gutter: 14px;
+
+    background: Palette.control-background;
+    border-radius: 4px;
+    border-width: 1px;
+    border-color: Palette.border;
+    clip: true;
+    horizontal-stretch: 1;
+    vertical-stretch: 1;
+    forward-focus: text-input;
+
+    accessible-role: AccessibleRole.text-input;
+    accessible-value: root.text;
+    accessible-read-only: true;
+
+    // A new translation starts at the top, not wherever the previous
+    // text was scrolled to.
+    changed text => {
+        scroll-view.content-y = 0px;
+    }
+
+    ContextMenuArea {
+        Menu {
+            MenuItem {
+                title: "Copy";
+                enabled: text-input.has-selection;
+                activated => {
+                    text-input.copy();
+                }
+            }
+            MenuItem {
+                title: "Select All";
+                enabled: root.text != "";
+                activated => {
+                    text-input.select-all();
+                }
+            }
+        }
+
+        scroll-view := ScrollView {
+            x: 12px;
+            y: 12px;
+            width: parent.width - 24px;
+            height: parent.height - 24px;
+            horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+            content-width: self.visible-width - root.scroll-gutter;
+            content-height: max(self.visible-height, text-input.preferred-height);
+
+            text-input := TextInput {
+                width: scroll-view.visible-width - root.scroll-gutter;
+                single-line: false;
+                wrap: word-wrap;
+                read-only: true;
+                text: root.text;
+                font-size: 14px;
+                color: Palette.foreground;
+                selection-background-color: Palette.selection-background;
+                selection-foreground-color: Palette.selection-foreground;
+                page-height: scroll-view.visible-height;
+                // The box above carries the accessibility role and value.
+                accessible-role: none;
+
+                // Keep the caret (and a drag selection) inside the viewport.
+                cursor-position-changed(cpos) => {
+                    if (cpos.y + scroll-view.content-y < 0px) {
+                        scroll-view.content-y = min(
+                            0px,
+                            max(scroll-view.visible-height - self.height, -cpos.y),
+                        );
+                    } else if (cpos.y + scroll-view.content-y > scroll-view.visible-height - 20px) {
+                        // Line height at 14px, as in Slint's own TextEditBase.
+                        scroll-view.content-y = min(
+                            0px,
+                            max(
+                                scroll-view.visible-height - self.height,
+                                scroll-view.visible-height - cpos.y - 20px,
+                            ),
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    // Fluent focus underline, matching the TextEdit this replaces.
+    if text-input.has-focus: Rectangle {
+        x: root.border-radius;
+        y: parent.height - self.height;
+        width: parent.width - 2 * root.border-radius;
+        height: 2px;
+        border-radius: 1px;
+        background: Palette.accent-background;
     }
 }
 
@@ -128,6 +237,11 @@ export component AppTray inherits SystemTrayIcon {
     in-out property <string> tooltip-text: "Clip Translator";
     icon: @image-url("../assets/tray-64.png");
     tooltip: root.tooltip-text;
+    // The tray icon is the only sign the app is running and the only way
+    // to quit it, so say so here instead of relying on the default.
+    // Windows may still tuck it into the taskbar corner overflow (^);
+    // that placement is the user's setting and no app can override it.
+    visible: true;
     callback open-settings();
     callback open-translate();
     callback quit();
@@ -537,12 +651,9 @@ export component TranslateWindow inherits Window {
                         color: Palette.foreground.with-alpha(0.6);
                     }
                 }
-                TextEdit {
+                ReadOnlyText {
                     text: root.source-text;
-                    read-only: true;
-                    wrap: word-wrap;
                     min-height: 88px;
-                    vertical-stretch: 1;
                 }
 
                 HorizontalLayout {
@@ -577,12 +688,9 @@ export component TranslateWindow inherits Window {
                         }
                     }
                 }
-                TextEdit {
+                ReadOnlyText {
                     text: root.translated-text;
-                    read-only: true;
-                    wrap: word-wrap;
                     min-height: 88px;
-                    vertical-stretch: 1;
                 }
 
                 HorizontalLayout {

@@ -118,7 +118,14 @@ pub fn run() -> Result<(), String> {
     settings.set_version_line(settings_version_line().into());
 
     wire_windows(&state, &tray, &settings, &translate);
-    tray.show().map_err(|err| err.to_string())?;
+    // The tray icon is the only sign the app is running. If it cannot be
+    // shown, say so instead of running invisibly with no way to quit.
+    if let Err(err) = tray.show() {
+        let message = format!("Could not show the tray icon: {err}");
+        platform::log(&message);
+        platform::error_box(&message);
+        return Err(message);
+    }
     if first_run {
         platform::log("first run; opening Settings");
         open_settings(&state, &settings);
